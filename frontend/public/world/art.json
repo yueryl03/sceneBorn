@@ -1,0 +1,86 @@
+{
+  "width": 960,
+  "height": 540,
+  "title": "Mosslight Hollow",
+  "background": "/world/background.png",
+  "original": "/world/original.png",
+  "walkable": {
+    "x": 18,
+    "y": 364,
+    "width": 924,
+    "height": 166
+  },
+  "objects": [
+    {
+      "id": "cottage",
+      "name": "Woodland cottage",
+      "asset": "/world/cottage.png",
+      "layer": "/world/layers/cottage.png",
+      "x": 488,
+      "y": 206,
+      "width": 246,
+      "height": 196,
+      "zIndex": 1,
+      "collider": {
+        "x": 26,
+        "y": 148,
+        "width": 174,
+        "height": 30
+      }
+    },
+    {
+      "id": "pine",
+      "name": "Forest pine",
+      "asset": "/world/pine.png",
+      "layer": "/world/layers/pine.png",
+      "x": 50,
+      "y": 160,
+      "width": 132,
+      "height": 270,
+      "zIndex": 2,
+      "collider": {
+        "x": 54,
+        "y": 244,
+        "width": 22,
+        "height": 18
+      }
+    },
+    {
+      "id": "sign",
+      "name": "Trail sign",
+      "asset": "/world/sign.png",
+      "layer": "/world/layers/sign.png",
+      "x": 482,
+      "y": 390,
+      "width": 40,
+      "height": 48,
+      "zIndex": 3
+    },
+    {
+      "id": "crystal",
+      "name": "Aether crystal",
+      "asset": "/world/crystal.png",
+      "layer": "/world/layers/crystal.png",
+      "x": 320,
+      "y": 402,
+      "width": 54,
+      "height": 60,
+      "zIndex": 4
+    },
+    {
+      "id": "player",
+      "name": "Traveler",
+      "asset": "/world/player.png",
+      "layer": "/world/layers/player.png",
+      "x": 410,
+      "y": 368,
+      "width": 52,
+      "height": 84,
+      "zIndex": 5
+    }
+  ],
+  "spawn": {
+    "x": 436,
+    "y": 452
+  }
+}
