@@ -83,7 +83,11 @@ export function Modal({
     <dialog
       ref={dialog}
       className="modal"
-      onCancel={close}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
@@ -98,11 +102,11 @@ export function Modal({
     </dialog>
   );
 }
-export function DemoTag() {
+export function DemoTag({ label = "Demo mode" }: { label?: string }) {
   return (
     <span className="demo-tag">
       <i />
-      Demo mode
+      {label}
     </span>
   );
 }

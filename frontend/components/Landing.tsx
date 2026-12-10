@@ -12,15 +12,10 @@ import {
   Play,
   SlidersHorizontal,
 } from "lucide-react";
-import {
-  assetFor,
-  compileSample,
-  sorted,
-  titleCase,
-  type SceneObject,
-} from "../lib/scene";
+import { assetFor, compileSample, sorted, titleCase } from "../lib/scene";
 import art from "../public/world/art.json";
 import { Brand, DemoTag, LayerIcon, Modal } from "./UI";
+import { LayerStack } from "./LayerStack";
 const scene = compileSample(art);
 const objects = sorted(scene);
 const cards = [
@@ -53,62 +48,6 @@ const guide = [
     text: "Move the traveler, read the trail sign and collect the crystal.",
   },
 ];
-function ArtPlanes({
-  spread,
-  selected,
-}: {
-  spread: number;
-  selected: string | null;
-}) {
-  const t = spread / 100;
-  function depth(i: number) {
-    return {
-      transform: `translate3d(${(i - 2) * t * 2.1}%,${(2 - i) * t * 6.2}%,${i * t * 10}px)`,
-      zIndex: i + 1,
-    };
-  }
-  function objectStyle(o: SceneObject) {
-    return {
-      left: (o.x / scene.width) * 100 + "%",
-      top: (o.y / scene.height) * 100 + "%",
-      width: (o.width / scene.width) * 100 + "%",
-      height: (o.height / scene.height) * 100 + "%",
-    };
-  }
-  return (
-    <div
-      className={"art-planes " + (spread ? "exploded" : "")}
-      style={{
-        transform: `perspective(1100px) rotateX(${t * 39}deg) rotateZ(${-t * 13}deg) scale(${1 - t * 0.22})`,
-      }}
-    >
-      <div className="art-plane first" style={depth(0)}>
-        <img
-          className="background-plane"
-          src={art.background}
-          alt="Mountain landscape at sunset"
-        />
-      </div>
-      {objects.map((o, i) => (
-        <div
-          key={o.id}
-          className={"art-plane " + (selected === o.id ? "highlighted" : "")}
-          style={depth(i + 1)}
-        >
-          <img
-            className="object-plane"
-            src={assetFor(scene, o.assetId).url}
-            style={objectStyle(o)}
-            alt={o.name}
-          />
-          {selected === o.id && (
-            <span className="art-selection" style={objectStyle(o)} />
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}
 export function Landing() {
   const [spread, setSpread] = useState(0),
     [selected, setSelected] = useState<string | null>(null),
@@ -116,7 +55,13 @@ export function Landing() {
   const active = cards.find((c) => c.id === selected);
   const stage = (
     <div className={"preview-picture " + (spread ? "separated" : "")}>
-      <ArtPlanes spread={spread} selected={selected} />
+      <LayerStack
+        scene={scene}
+        separation={spread}
+        selected={selected === "background" ? "@background" : selected}
+        onSelect={(id) => setSelected(id === "@background" ? "background" : id)}
+      />
+      {spread > 0 && <span className="preview-orbit-hint">Drag to orbit</span>}
     </div>
   );
   return (
@@ -128,11 +73,11 @@ export function Landing() {
             <a href="/" aria-current="page">
               Overview
             </a>
-            <a href="/studio">Scene editor</a>
+            <a href="/studio?library=1">Scene library</a>
             <button onClick={() => setDialog("guide")}>How it works</button>
           </nav>
           <div className="landing-header-end">
-            <DemoTag />
+            <DemoTag label="Sample world" />
             <span className="nav-divider" />
             <button
               className="guide-btn"
@@ -163,13 +108,13 @@ export function Landing() {
               and step inside a playable world.
             </p>
             <div className="hero-actions">
-              <a className="btn enter-btn" href="/studio">
+              <a className="btn enter-btn" href="/studio?upload=1">
+                <FileImage size={16} />
+                Upload image
+              </a>
+              <a className="btn play-btn" href="/studio">
                 <SlidersHorizontal size={16} />
                 Open scene editor
-              </a>
-              <a href="/studio?sample=1&play=1" className="btn play-btn">
-                <Play size={15} />
-                Play sample
               </a>
             </div>
           </div>
@@ -180,6 +125,10 @@ export function Landing() {
                 World preview
               </span>
               <div>
+                <a className="preview-play" href="/studio?sample=1&play=1">
+                  <Play size={13} />
+                  Play sample
+                </a>
                 <span className="preview-meta">960 × 540</span>
                 <button
                   aria-label="Expand world preview"

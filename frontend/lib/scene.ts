@@ -24,7 +24,7 @@ const asset = z.object({
   url: z
     .string()
     .regex(
-      /^\/world\/[a-z0-9_-]+\.png$|^data:image\/png;base64,[A-Za-z0-9+/]+=*$/,
+      /^\/world\/[a-z0-9_-]+\.png$|^\/api\/assets\/a-[a-f0-9]{64}$|^data:image\/png;base64,[A-Za-z0-9+/]+=*$/,
     ),
   width: size,
   height: size,
@@ -77,7 +77,7 @@ export const sceneSchema = z
     source: z.object({
       assetId: id,
       name,
-      origin: z.literal("sample"),
+      origin: z.enum(["sample", "upload", "nano-banana-3"]),
       width: size,
       height: size,
     }),

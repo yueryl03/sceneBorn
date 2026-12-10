@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
   Boxes,
+  ImagePlus,
   Check,
   ChevronDown,
   Download,
@@ -21,7 +22,6 @@ import {
   Settings2,
   SlidersHorizontal,
   Undo2,
-  Upload,
 } from "lucide-react";
 import {
   assetFor,
@@ -40,6 +40,18 @@ import { Brand, DemoTag, IconButton, Modal } from "./UI";
 import { Inspector } from "./Inspector";
 import { Stage } from "./Stage";
 import { LayerReview } from "./Review";
+import { UploadScene } from "./UploadScene";
+import { SceneLibrary } from "./SceneLibrary";
+import {
+  activeKey,
+  api,
+  ApiError,
+  freshId,
+  persist,
+  thumbnail,
+  type Mode,
+  type Saved,
+} from "../lib/workspace";
 
 export const sample = compileSample(art);
 export function Studio() {
@@ -52,12 +64,14 @@ export function Studio() {
     load,
     select,
     commit,
-    save,
+    markSaved,
     undo,
     redo,
   } = useStudio();
   const [playing, setPlaying] = useState(false),
-    [dialog, setDialog] = useState<"world" | "keys" | "review" | null>(null);
+    [dialog, setDialog] = useState<
+      "world" | "keys" | "review" | "upload" | null
+    >(null);
   const [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     [filter, setFilter] = useState("");
@@ -65,22 +79,85 @@ export function Studio() {
     "viewport" | "layers" | "inspector"
   >("viewport");
   const zipInput = useRef<HTMLInputElement>(null);
+  const revision = useRef<number | null>(null),
+    saving = useRef(false);
+  const [mode, setMode] = useState<Mode | null>(null),
+    [startupError, setStartupError] = useState("");
+  function remember(id: string) {
+    localStorage.setItem(activeKey, id);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      "/studio?scene=" + encodeURIComponent(id),
+    );
+  }
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    try {
-      const stored = localStorage.getItem(saveKey);
-      if (stored && !params.has("sample"))
-        load(sceneSchema.parse(JSON.parse(stored)), true);
-      else load(sample);
-    } catch {
-      load(sample);
-      setNotice("Saved scene could not be read. The original sample is open.");
+    let cancelled = false;
+    async function initialize() {
+      const params = new URLSearchParams(window.location.search);
+      try {
+        const connection = await api<Mode>("mode");
+        if (cancelled) return;
+        setMode(connection);
+        const legacy = localStorage.getItem(saveKey);
+        let old: Scene | undefined;
+        if (legacy) {
+          try {
+            old = sceneSchema.parse(JSON.parse(legacy));
+          } catch {
+            setNotice(
+              "Could not import the previous browser save. It is still stored in this browser.",
+            );
+          }
+        }
+        if (legacy && old) {
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(legacy),
+          );
+          old.id =
+            "s-legacy-" +
+            Array.from(new Uint8Array(digest), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join("");
+          try {
+            await persist(old, null);
+          } catch (e) {
+            if (!(e instanceof ApiError && e.status === 409)) throw e;
+          }
+          if (cancelled) return;
+          if (!localStorage.getItem(activeKey))
+            localStorage.setItem(activeKey, old.id);
+          localStorage.removeItem(saveKey);
+        }
+        const id = params.get("scene") || localStorage.getItem(activeKey);
+        if (id && !params.has("sample")) {
+          const record = await api<Saved>("scenes/" + encodeURIComponent(id));
+          if (cancelled) return;
+          revision.current = record.revision;
+          load(record.scene, true);
+        } else {
+          revision.current = null;
+          load({ ...sample, id: freshId() });
+        }
+        const layer = params.get("layer");
+        if (layer && sample.assets.some((a) => a.id === layer))
+          select(layer === "background" ? "@background" : layer);
+        setPlaying(params.get("play") === "1");
+        if (params.has("upload")) setDialog("upload");
+        else if (params.has("library")) setDialog("world");
+        else if (params.has("review")) setDialog("review");
+      } catch (e) {
+        if (!cancelled)
+          setStartupError(
+            e instanceof Error ? e.message : "Cannot open workspace.",
+          );
+      }
     }
-    const layer = params.get("layer");
-    if (layer && sample.assets.some((a) => a.id === layer))
-      select(layer === "background" ? "@background" : layer);
-    setPlaying(params.get("play") === "1");
-    if (params.has("review")) setDialog("review");
+    void initialize();
+    return () => {
+      cancelled = true;
+    };
   }, [load, select]);
   useEffect(() => {
     if (notice) {
@@ -88,22 +165,26 @@ export function Studio() {
       return () => clearTimeout(t);
     }
   }, [notice]);
-  const saveScene = useCallback(() => {
+  const saveScene = useCallback(async () => {
+    const snapshot = useStudio.getState().scene;
+    if (!snapshot || saving.current) return;
+    saving.current = true;
+    setBusy(true);
     try {
-      save();
-      // Sample launch options apply only until the user explicitly saves.
-      window.history.replaceState(
-        window.history.state,
-        "",
-        window.location.pathname,
-      );
-      setNotice("Scene saved in this browser.");
-    } catch {
-      setNotice(
-        "Browser storage is full or unavailable. Export a ZIP to keep your scene.",
-      );
+      const record = await persist(snapshot, revision.current);
+      if (useStudio.getState().scene?.id === snapshot.id) {
+        revision.current = record.revision;
+        markSaved(snapshot);
+        remember(snapshot.id);
+        setNotice("Saved to the scene library.");
+      }
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Save failed.");
+    } finally {
+      saving.current = false;
+      setBusy(false);
     }
-  }, [save]);
+  }, [markSaved]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (dialog) return;
@@ -125,6 +206,21 @@ export function Studio() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [dialog, playing, redo, saveScene, undo]);
+  if (startupError)
+    return (
+      <main className="loading-screen">
+        <div>
+          <h2>Could not open workspace</h2>
+          <p role="alert">{startupError}</p>
+          <button className="btn ghost" onClick={() => location.reload()}>
+            Retry
+          </button>{" "}
+          <a className="btn ghost" href="/studio?sample=1&library=1">
+            Open library with sample
+          </a>
+        </div>
+      </main>
+    );
   if (!scene)
     return (
       <main className="loading-screen">
@@ -132,14 +228,31 @@ export function Studio() {
       </main>
     );
   const dirty = JSON.stringify(scene) !== saved;
-  const openWorld = (s: Scene) => {
-    if (scene) {
-      commit(s);
-      select(s.objects[0]?.id ?? "@scene");
-    } else load(s);
+  function mayLeave() {
+    return (
+      !dirty ||
+      (!saved && !past.length) ||
+      window.confirm("Leave the current scene and discard its unsaved edits?")
+    );
+  }
+  function openSaved(record: Saved, check = true) {
+    if (check && !mayLeave()) return;
+    revision.current = record.revision;
+    load(record.scene, true);
+    remember(record.scene.id);
     setPlaying(false);
     setDialog(null);
-  };
+    setMobilePanel("viewport");
+  }
+  function openWorld(graph: Scene) {
+    if (!mayLeave()) return;
+    revision.current = null;
+    load({ ...graph, id: freshId() });
+    setPlaying(false);
+    setDialog(null);
+    setMobilePanel("viewport");
+    window.history.replaceState(window.history.state, "", "/studio");
+  }
   async function exportZip() {
     if (!scene) return;
     setBusy(true);
@@ -184,7 +297,7 @@ export function Studio() {
     {
       id: "@background",
       assetId: scene.backgroundAsset,
-      name: "Landscape",
+      name: assetFor(scene, scene.backgroundAsset).name,
       kind: "Background",
       visible: scene.backgroundVisible,
     },
@@ -202,7 +315,23 @@ export function Studio() {
           <span>Scene studio</span>
         </div>
         <div className="top-actions">
-          <DemoTag />
+          <button
+            className="btn ghost workspace-nav"
+            disabled={busy}
+            onClick={() => setDialog("world")}
+          >
+            <FolderOpen size={14} />
+            Scene library
+          </button>
+          <button
+            className="btn accent workspace-nav"
+            disabled={busy}
+            onClick={() => setDialog("upload")}
+          >
+            <ImagePlus size={14} />
+            Upload image
+          </button>
+          <DemoTag label={mode?.mode === "live" ? "Live mode" : "Demo mode"} />
           <IconButton
             label="Keyboard shortcuts"
             icon={Keyboard}
@@ -248,7 +377,11 @@ export function Studio() {
             onClick={redo}
           />
           <i />
-          <button className="btn ghost" disabled={playing} onClick={saveScene}>
+          <button
+            className="btn ghost"
+            disabled={playing || busy}
+            onClick={saveScene}
+          >
             <Save size={14} />
             Save
           </button>
@@ -316,7 +449,7 @@ export function Studio() {
                   onClick={() => selectLayer(l.id)}
                 >
                   <span className="layer-thumb">
-                    <img src={assetFor(scene, l.assetId).url} alt="" />
+                    <img src={thumbnail(assetFor(scene, l.assetId))} alt="" />
                   </span>
                   <span>{l.name}</span>
                 </button>
@@ -348,21 +481,28 @@ export function Studio() {
               Source image
             </h3>
             <img
-              src={assetFor(scene, scene.source.assetId).url}
+              src={thumbnail(assetFor(scene, scene.source.assetId))}
               alt="Source illustration thumbnail"
             />
             <strong>{scene.source.name}</strong>
             <small>
-              {scene.width} × {scene.height} · Original sample
+              {scene.source.width} × {scene.source.height} ·{" "}
+              {scene.source.origin === "sample"
+                ? "Original sample"
+                : scene.source.origin === "upload"
+                  ? "Uploaded image"
+                  : "Nano Banana 3"}
             </small>
-            <button
-              className="text-btn"
-              disabled={playing}
-              onClick={() => setDialog("review")}
-            >
-              <Layers3 size={14} />
-              Review sample layers
-            </button>
+            {scene.source.origin === "sample" && (
+              <button
+                className="text-btn"
+                disabled={playing}
+                onClick={() => setDialog("review")}
+              >
+                <Layers3 size={14} />
+                Review sample layers
+              </button>
+            )}
           </div>
         </aside>
         <div className="center-column">
@@ -415,7 +555,7 @@ export function Studio() {
                     }}
                   >
                     <span className="tile-image">
-                      <img src={a.url} alt="" />
+                      <img src={thumbnail(a)} alt="" />
                     </span>
                     <span>{a.name}</span>
                   </button>
@@ -446,8 +586,10 @@ export function Studio() {
             </>
           ) : past.length || saved ? (
             "Unsaved changes"
-          ) : (
+          ) : scene.source.origin === "sample" ? (
             "Original sample"
+          ) : (
+            "Unsaved scene"
           )}
         </span>
       </footer>
@@ -470,30 +612,35 @@ export function Studio() {
         }}
       />
       {dialog === "world" && (
-        <Modal title="Scene workspace" close={() => setDialog(null)}>
-          <div className="world-preview">
-            <img
-              src={sample.assets.find((a) => a.id === "original")!.url}
-              alt="Mosslight Hollow"
-            />
-            <h3>Mosslight Hollow</h3>
-            <p>Original sample world · 6 layers</p>
-          </div>
-          <div className="dialog-actions">
-            <button className="btn accent" onClick={() => setDialog("review")}>
-              <Layers3 size={15} />
-              Review sample layers
-            </button>
-            <button
-              className="btn ghost"
-              disabled={busy}
-              onClick={() => zipInput.current?.click()}
-            >
-              <Upload size={15} />
-              Import scene ZIP
-            </button>
-          </div>
-        </Modal>
+        <SceneLibrary
+          current={scene}
+          close={() => setDialog(null)}
+          open={openSaved}
+          upload={() => setDialog("upload")}
+          review={() => setDialog("review")}
+          importZip={() => zipInput.current?.click()}
+          removed={(id) => {
+            if (id === localStorage.getItem(activeKey))
+              localStorage.removeItem(activeKey);
+            if (id === scene.id) {
+              revision.current = null;
+              load({ ...sample, id: freshId() });
+              setPlaying(false);
+              window.history.replaceState(window.history.state, "", "/studio");
+            }
+          }}
+        />
+      )}
+      {dialog === "upload" && (
+        <UploadScene
+          sample={sample}
+          close={() => setDialog(null)}
+          mayLeave={mayLeave}
+          open={(record) => {
+            openSaved(record, false);
+            setNotice("Scene created in your library.");
+          }}
+        />
       )}
       {dialog === "review" && (
         <LayerReview

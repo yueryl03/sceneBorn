@@ -85,6 +85,7 @@ test("review layers, drag an object, change behaviour, play, interact, save and 
   await page.getByRole("button", { name: "Editor", exact: true }).click();
   await expect(field).toHaveValue(movedX);
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".studio-status")).toContainText("Saved locally");
   await page.reload();
   await ready(page);
   await expect(field).toHaveValue(movedX);
@@ -175,4 +176,232 @@ test("configured Arcade collision stops an offline player at the cottage wall", 
     await page.keyboard.up("ArrowRight");
     await context.setOffline(false);
   }
+});
+
+test("orbit the live layer stack, recombine and return to editing", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/studio?view=layers");
+  await ready(page);
+  const toggle = page.getByRole("button", { name: "3D layers", exact: true });
+  const stack = page.getByRole("group", { name: /Layer stack, drag/ });
+  const plates = stack.locator("[data-stack-layer]");
+  const rig = stack.locator(".art-planes");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(plates).toHaveCount(6);
+  await expect(plates.first()).toHaveAttribute(
+    "data-stack-layer",
+    "@background",
+  );
+  await expect(plates.last()).toHaveAttribute("data-stack-layer", "player");
+  await expect(stack.locator("img").last()).toBeVisible();
+  await context.setOffline(true);
+
+  const before = await rig.getAttribute("style");
+  const bounds = (await stack.boundingBox())!;
+  await page.mouse.move(bounds.x + 10, bounds.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 80, bounds.y + 32, { steps: 5 });
+  await page.mouse.up();
+  await expect(rig).not.toHaveAttribute("style", before!);
+  await stack.press("Home");
+  await expect(rig).toHaveAttribute("style", before!);
+  await stack.press("ArrowLeft");
+  await expect(rig).not.toHaveAttribute("style", before!);
+  await page.getByRole("button", { name: "Reset layer view" }).click();
+  await expect(rig).toHaveAttribute("style", before!);
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeDisabled();
+
+  await stack.locator('[data-stack-layer="player"] .stack-label').click();
+  await expect(
+    page.getByRole("textbox", { name: "Object name", exact: true }),
+  ).toHaveValue("Traveler");
+  await page.getByRole("button", { name: "Hide Forest pine" }).click();
+  await expect(plates).toHaveCount(5);
+  await page
+    .getByRole("button", { name: "Select Woodland cottage", exact: true })
+    .click();
+  const x = page.getByRole("spinbutton", { name: "Position X", exact: true });
+  await x.fill("510");
+  await x.press("Enter");
+  await expect(stack.locator('[data-stack-layer="cottage"] img')).toHaveCSS(
+    "left",
+    "510px",
+  );
+  await page.getByRole("spinbutton", { name: "Depth", exact: true }).fill("12");
+  await page
+    .getByRole("spinbutton", { name: "Depth", exact: true })
+    .press("Enter");
+  await expect(plates.last()).toHaveAttribute("data-stack-layer", "cottage");
+  const separation = page.getByRole("slider", { name: "Layer separation" });
+  await separation.press("Home");
+  await expect(separation).toHaveValue("0");
+  await expect(page.getByText("Drag an object to move")).toBeVisible();
+  await page
+    .locator(".asset-dock")
+    .getByRole("button", { name: "Traveler", exact: true })
+    .click();
+  const traveler = page.locator('[data-object="player"]');
+  await expect(traveler).toHaveClass(/selected/);
+  const y = page.getByRole("spinbutton", { name: "Position Y", exact: true });
+  const { startX, startY } = await traveler.evaluate((node) => ({
+    startX: parseFloat(node.style.left),
+    startY: parseFloat(node.style.top),
+  }));
+  await expect(x).toHaveValue(String(startX));
+  await expect(y).toHaveValue(String(startY));
+  const sprite = (await traveler.boundingBox())!;
+  const canvas = (await page.locator(".stage-scaler").boundingBox())!;
+  const ratio = canvas.width / 960;
+  const center = {
+    x: sprite.x + sprite.width / 2,
+    y: sprite.y + sprite.height / 2,
+  };
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 40 * ratio, center.y - 20 * ratio, {
+    steps: 8,
+  });
+  await expect(traveler).toHaveCSS("left", startX + 40 + "px");
+  await page.mouse.up();
+  await expect(x).toHaveValue(String(startX + 40));
+  await expect(y).toHaveValue(String(startY - 20));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(x).toHaveValue(String(startX));
+  await expect(y).toHaveValue(String(startY));
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await separation.press("End");
+  await expect(stack.locator('[data-stack-layer="player"] img')).toHaveCSS(
+    "left",
+    startX + 40 + "px",
+  );
+  await expect(stack.locator('[data-stack-layer="player"] img')).toHaveCSS(
+    "top",
+    startY - 20 + "px",
+  );
+  await toggle.click();
+  await expect(page.locator('[data-object="cottage"]')).toHaveCSS(
+    "left",
+    "510px",
+  );
+  await context.setOffline(false);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.getByLabel("Player position")).not.toHaveText("0,0");
+});
+
+test("upload a background, manage independent scenes, and reopen after reload", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Upload image", exact: true }).click();
+  const upload = page.getByRole("dialog", { name: "Create scene from image" });
+  await upload
+    .getByLabel("Source image file")
+    .setInputFiles("public/world/original.png");
+  await upload.getByLabel("Scene name").fill("Harbour study");
+  await upload.getByRole("button", { name: "Create background scene" }).click();
+  await expect(page.locator(".world-switch strong")).toHaveText(
+    "Harbour study",
+  );
+  await expect(page.locator(".bg-art")).toHaveAttribute(
+    "src",
+    /^\/api\/assets\/a-/,
+  );
+  await expect(
+    page.getByRole("button", { name: "Select Demo traveler" }),
+  ).toBeVisible();
+  const originalLink = page.url();
+
+  const libraryButton = page.getByRole("button", {
+    name: "Scene library",
+    exact: true,
+  });
+  const library = page.getByRole("dialog", { name: "Scene library" });
+  await libraryButton.click();
+  await library.getByRole("button", { name: "Save current as copy" }).click();
+  await expect(page.locator(".world-switch strong")).toHaveText(
+    "Harbour study (copy)",
+  );
+  expect(page.url()).not.toBe(originalLink);
+  await page
+    .getByRole("button", { name: "Scene settings", exact: true })
+    .click();
+  const name = page.getByRole("textbox", { name: "Scene name", exact: true });
+  await name.fill("Night harbour");
+  await name.press("Enter");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".studio-status")).toContainText("Saved locally");
+  await page.reload();
+  await expect(page.locator(".world-switch strong")).toHaveText(
+    "Night harbour",
+  );
+  await libraryButton.click();
+  await library
+    .getByRole("button", { name: "Open Harbour study", exact: true })
+    .click();
+  await expect(page.locator(".world-switch strong")).toHaveText(
+    "Harbour study",
+  );
+  await libraryButton.click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await library.getByRole("button", { name: "Delete Night harbour" }).click();
+  await expect(
+    library.getByRole("button", { name: "Open Night harbour" }),
+  ).toHaveCount(0);
+  await expect(
+    library.getByRole("button", { name: "Open Harbour study", exact: true }),
+  ).toBeVisible();
+});
+
+test("review a confirmed offline provider response and play its generated scene", async ({
+  page,
+}) => {
+  let submissions = 0;
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/decompositions" && request.method() === "POST")
+      submissions++;
+  });
+  const port = Number(process.env.SCENEBORN_TEST_PORT || 3217) + 1;
+  await page.goto("http://127.0.0.1:" + port + "/studio?upload=1");
+  const upload = page.getByRole("dialog", { name: "Create scene from image" });
+  await upload
+    .getByLabel("Source image file")
+    .setInputFiles("public/world/original.png");
+  await upload.getByLabel("Scene name").fill("Generated harbour");
+  await upload.getByLabel(/Foreground objects/).fill("Harbour keeper");
+  await upload.getByRole("button", { name: "Review estimate" }).click();
+  await expect(upload.getByText(/Estimated image output/)).toContainText(
+    "0.068",
+  );
+  expect(submissions).toBe(0);
+  await upload
+    .getByRole("button", { name: "Confirm paid decomposition" })
+    .click();
+  const review = page.getByRole("dialog", { name: "Review generated layers" });
+  await review.getByLabel("Generated layer 1 name").fill("Harbour keeper");
+  await review.getByLabel("Playable character").selectOption("object-0");
+  await review
+    .getByRole("button", { name: "Create scene", exact: true })
+    .click();
+  await expect(page.locator(".world-switch strong")).toHaveText(
+    "Generated harbour",
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Select Harbour keeper" }).click();
+  await expect(
+    page.getByRole("spinbutton", { name: "Position X", exact: true }),
+  ).toHaveValue("15");
+  await expect(
+    page.getByRole("spinbutton", { name: "Position Y", exact: true }),
+  ).toHaveValue("20");
+  await expect(
+    page.getByRole("combobox", { name: "Behaviour type" }),
+  ).toHaveValue("player");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.getByLabel("Player position")).not.toHaveText("0,0");
+  expect(submissions).toBe(1);
 });

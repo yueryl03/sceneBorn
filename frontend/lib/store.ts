@@ -13,7 +13,7 @@ type Studio = {
   commit: (scene: Scene) => void;
   undo: () => void;
   redo: () => void;
-  save: () => void;
+  markSaved: (snapshot: Scene) => void;
 };
 export const useStudio = create<Studio>((set, get) => ({
   scene: null,
@@ -21,9 +21,10 @@ export const useStudio = create<Studio>((set, get) => ({
   past: [],
   future: [],
   saved: "",
-  load: (scene, saved = false) =>
+  load: (input, saved = false) => {
+    const scene = sceneSchema.parse(input);
     set({
-      scene: sceneSchema.parse(scene),
+      scene,
       selected:
         scene.objects.find((o) => o.id === "cottage")?.id ??
         scene.objects[0]?.id ??
@@ -31,7 +32,8 @@ export const useStudio = create<Studio>((set, get) => ({
       past: [],
       future: [],
       saved: saved ? JSON.stringify(scene) : "",
-    }),
+    });
+  },
   select: (selected) => set({ selected }),
   commit: (next) => {
     const { scene, past } = get();
@@ -57,12 +59,5 @@ export const useStudio = create<Studio>((set, get) => ({
         future: future.slice(1),
       });
   },
-  save: () => {
-    const { scene } = get();
-    if (scene) {
-      const saved = JSON.stringify(scene);
-      localStorage.setItem(saveKey, saved);
-      set({ saved });
-    }
-  },
+  markSaved: (scene) => set({ saved: JSON.stringify(scene) }),
 }));

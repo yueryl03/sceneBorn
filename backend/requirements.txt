@@ -1,0 +1,8 @@
+fastapi>=0.115,<1
+uvicorn>=0.34,<1
+pydantic>=2.11,<3
+Pillow>=11,<14
+google-genai>=2,<4
+google-cloud-storage>=3,<4
+python-multipart>=0.0.20,<1
+python-dotenv>=1,<2

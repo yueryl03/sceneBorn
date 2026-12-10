@@ -1,2 +1,2 @@
-Pillow>=11,<14
+-r requirements.txt
 pytest>=8,<10
